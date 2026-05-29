@@ -100,6 +100,7 @@ COUNTRY_COLUMNS_PATH = MODELS_DIR / "country_columns.json"
 DRUG_COLUMNS_PATH = MODELS_DIR / "drug_columns.json"
 PT_COLUMNS_PATH = MODELS_DIR / "pt_columns.json"
 AUDIT_LOG_PATH = Path(os.getenv("AUDIT_LOG_PATH", "audit/ae_severity_log.jsonl"))
+RUNS_LOG_PATH = Path(os.getenv("RUNS_LOG_PATH", "audit/runs_log.jsonl"))
 AUDIT_MAX_LINES = int(os.getenv("AUDIT_MAX_LINES", "5000"))
 
 ROC_CURVE_POINTS = int(os.getenv("ROC_CURVE_POINTS", "100"))

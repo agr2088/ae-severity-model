@@ -3,6 +3,7 @@ data/
 models/*.pkl
 models/*.json
 audit/ae_severity_log.jsonl
+audit/runs_log.jsonl
 __pycache__/
 *.pyc
 .pytest_cache/
