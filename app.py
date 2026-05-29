@@ -53,7 +53,7 @@ def plot_confusion(cm: list[list[int]]):
 def train_tab(drug_name: str):
     threshold = st.session_state.get("threshold", settings.PREDICTION_THRESHOLD)
     if st.button(settings.FETCH_TRAIN_BUTTON, type="primary"):
-        progress = st.progress(0)
+        progress = st.progress(0, text="Starting...")
         status = st.status("Fetching data from openFDA...", expanded=True)
         audit = AuditLogger(settings.TRAIN_RUN_LABEL)
         ingestor = get_ingestor()
@@ -65,7 +65,7 @@ def train_tab(drug_name: str):
             st.info("Tip: Set INGESTOR_MODE=offline in .env and use local FAERS CSV files.")
             audit.log_step("fetching", "error", {"error": str(exc)})
             return
-        progress.progress(25)
+        progress.progress(25, text=f"✅ Fetched {len(raw_df)} cases. Engineering features...")
         status.write("✅ Data fetched. Engineering features...")
         if raw_df.empty:
             st.error(f"No cases found for {drug_name}.")
@@ -75,7 +75,7 @@ def train_tab(drug_name: str):
 
         fe = FeatureEngineer()
         X, y = fe.fit_transform(raw_df)
-        progress.progress(50)
+        progress.progress(40, text="✅ Features ready. Splitting data...")
         status.write("✅ Features ready. Training Random Forest + XGBoost...")
         stratify = y if settings.STRATIFY_SPLIT and y.nunique() > 1 else None
         X_train, X_val, y_train, y_val = train_test_split(
@@ -85,8 +85,9 @@ def train_tab(drug_name: str):
             random_state=settings.RANDOM_STATE,
             stratify=stratify,
         )
+        progress.progress(50, text="⏳ Training Random Forest + XGBoost ensemble (this takes ~60s on cloud)...")
         metrics, y_prob = ModelTrainer().train(X_train, X_val, y_train, y_val)
-        progress.progress(75)
+        progress.progress(80, text="✅ Models trained. Evaluating performance...")
         status.write("✅ Models trained. Evaluating...")
         evaluator = ModelEvaluator()
         metrics.update(evaluator.evaluate(y_val, y_prob, threshold=threshold))
@@ -97,7 +98,7 @@ def train_tab(drug_name: str):
         st.session_state.sweep_df = evaluator.threshold_sweep(y_val, y_prob)
         st.session_state.last_drug = drug_name
         audit.log_training_result(drug_name, metrics)
-        progress.progress(100)
+        progress.progress(100, text="✅ Training complete!")
         status.update(label="✅ Training complete!", state="complete")
 
     metrics = st.session_state.train_metrics
