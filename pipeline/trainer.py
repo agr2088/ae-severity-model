@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 import joblib
-import mlflow
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
@@ -37,12 +36,14 @@ class ModelTrainer:
             n_jobs=settings.XGB_N_JOBS,
             early_stopping_rounds=settings.XGB_EARLY_STOPPING,
         )
-        mlflow.set_tracking_uri(self._tracking_uri())
-        mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
-
     def train(
         self, X_train: pd.DataFrame, X_val: pd.DataFrame, y_train: pd.Series, y_val: pd.Series
     ) -> tuple[dict, np.ndarray]:
+        import mlflow
+
+        globals()["mlflow"] = mlflow
+        mlflow.set_tracking_uri(self._tracking_uri())
+        mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
         self._validate_training_data(X_train, y_train)
         scale_pos_weight = (y_train == 0).sum() / max((y_train == 1).sum(), 1)
         self.xgb_model.set_params(scale_pos_weight=scale_pos_weight)
