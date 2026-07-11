@@ -12,6 +12,13 @@ logger = logging.getLogger(__name__)
 
 
 class FAERSIngestor:
+    """Online mode via openFDA API.
+
+    Known limitations vs offline mode:
+    - Cannot dedup by CASEID version (openFDA does not expose caseversion).
+    - Cannot detect RI (Required Intervention) outcome (no seriousnessrequiredintervention field).
+    """
+
     def __init__(self):
         self.session = requests.Session()
         retry = Retry(
@@ -100,6 +107,12 @@ class FAERSIngestor:
         return 0
 
     def _extract_outcome_code(self, report: dict[str, Any]) -> str:
+        # NOTE: openFDA's drug/event endpoint exposes seriousness via boolean flags
+        # (seriousnessdeath, seriousnesshospitalization, etc.) but has no
+        # "seriousnessrequiredintervention" field. The RI (Required Intervention)
+        # outcome code is only available via OUTC_COD in FAERS quarterly files
+        # (offline mode). Online mode cannot detect RI cases — they fall through
+        # to "OT". This is a known limitation of the online ingestor.
         seriousness_map = {
             "seriousnessdeath": "DE",
             "seriousnesshospitalization": "HO",
@@ -162,11 +175,15 @@ class FAERSOfflineIngestor:
     def fetch_cases(self, drug_name: str | None = None) -> pd.DataFrame:
         demo = self._read_all(
             settings.FAERS_DEMO_PATTERN,
-            ["primaryid", "caseid", "age", "age_cod", "sex", "reporter_country"],
+            ["primaryid", "caseid", "caseversion", "age", "age_cod", "sex", "reporter_country"],
         )
         reac = self._read_all(settings.FAERS_REAC_PATTERN, ["primaryid", "pt"])
         drug = self._read_all(settings.FAERS_DRUG_PATTERN, ["primaryid", "drugname"])
         outc = self._read_all(settings.FAERS_OUTC_PATTERN, ["primaryid", "outc_cod"])
+
+        if "caseversion" in demo.columns:
+            demo["_cv"] = pd.to_numeric(demo["caseversion"], errors="coerce").fillna(0).astype(int)
+            demo = demo.sort_values("_cv").drop_duplicates("caseid", keep="last").drop(columns=["_cv"])
 
         if drug_name:
             mask = drug["drugname"].str.contains(drug_name, case=False, na=False)

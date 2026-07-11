@@ -11,19 +11,16 @@ logger = logging.getLogger(__name__)
 class FeatureEngineer:
     def __init__(self):
         self.top_countries: list[str] = []
-        self.top_drugs: list[str] = []
         self.top_pts: list[str] = []
 
     def fit_transform(self, df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
         self.top_countries = self._compute_top_countries(df)
-        self.top_drugs = self._compute_top_values(df, "drug_name", settings.DRUG_TOP_N)
         self.top_pts = self._compute_top_values(df, "event_pt", settings.PT_TOP_N)
         X = self._build_features(df)
         y = self._make_target(df)
         settings.MODELS_DIR.mkdir(parents=True, exist_ok=True)
         settings.FEATURE_COLUMNS_PATH.write_text(json.dumps(list(X.columns), indent=2), encoding="utf-8")
         settings.COUNTRY_COLUMNS_PATH.write_text(json.dumps(self.top_countries, indent=2), encoding="utf-8")
-        settings.DRUG_COLUMNS_PATH.write_text(json.dumps(self.top_drugs, indent=2), encoding="utf-8")
         settings.PT_COLUMNS_PATH.write_text(json.dumps(self.top_pts, indent=2), encoding="utf-8")
         return X, y
 
@@ -31,14 +28,12 @@ class FeatureEngineer:
         required_paths = [
             settings.FEATURE_COLUMNS_PATH,
             settings.COUNTRY_COLUMNS_PATH,
-            settings.DRUG_COLUMNS_PATH,
             settings.PT_COLUMNS_PATH,
         ]
         if not all(path.exists() for path in required_paths):
             raise RuntimeError("Feature metadata not found. Run training before inference.")
         saved_cols = json.loads(settings.FEATURE_COLUMNS_PATH.read_text(encoding="utf-8"))
         self.top_countries = json.loads(settings.COUNTRY_COLUMNS_PATH.read_text(encoding="utf-8"))
-        self.top_drugs = json.loads(settings.DRUG_COLUMNS_PATH.read_text(encoding="utf-8"))
         self.top_pts = json.loads(settings.PT_COLUMNS_PATH.read_text(encoding="utf-8"))
         X = self._build_features(df)
         return X.reindex(columns=saved_cols, fill_value=0)
@@ -106,7 +101,7 @@ class FeatureEngineer:
             }
         )
         return pd.concat(
-            [base, self._engineer_drug_name(df), self._engineer_event_pt(df), self._engineer_country(df)],
+            [base, self._engineer_event_pt(df), self._engineer_country(df)],
             axis=1,
         )
 

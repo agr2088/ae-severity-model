@@ -1,12 +1,13 @@
 import argparse
 import logging
 
-from sklearn.model_selection import train_test_split
-
 from audit.logger import AuditLogger
 from config import settings
+from pipeline.evaluator import ModelEvaluator
 from pipeline.feature_engineer import FeatureEngineer
 from pipeline.ingestor import get_ingestor
+from pipeline.predictor import SAEPredictor
+from pipeline.splitter import DataSplitter
 from pipeline.trainer import ModelTrainer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -20,16 +21,21 @@ def train_for_drug(drug_name: str) -> dict:
         raise ValueError(f"No FAERS cases returned for {drug_name}.")
     audit.log_step("fetching", "success", {"n_cases": len(raw_df)})
 
-    X, y = FeatureEngineer().fit_transform(raw_df)
-    stratify = y if settings.STRATIFY_SPLIT and y.nunique() > 1 else None
-    X_train, X_val, y_train, y_val = train_test_split(
-        X,
-        y,
-        test_size=settings.TEST_SIZE,
-        random_state=settings.RANDOM_STATE,
-        stratify=stratify,
-    )
-    metrics, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
+    y = raw_df["outcome_code"].isin(settings.SERIOUS_OUTCOMES).astype(int)
+    X_train_raw, X_val_raw, X_test_raw, y_train, y_val, y_test = DataSplitter().split(raw_df, y)
+
+    fe = FeatureEngineer()
+    X_train, _ = fe.fit_transform(X_train_raw)
+    X_val = fe.transform(X_val_raw)
+    X_test = fe.transform(X_test_raw)
+
+    val_metrics, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
+
+    predictor = SAEPredictor()
+    test_probs = predictor.predict_proba_ensemble(X_test)
+    test_metrics = ModelEvaluator().evaluate(y_test, test_probs)
+
+    metrics = {**test_metrics}
     metrics["n_samples"] = int(len(raw_df))
     metrics["positive_rate"] = float(y.mean())
     audit.log_training_result(drug_name, metrics)

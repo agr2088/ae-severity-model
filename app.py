@@ -4,7 +4,6 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from sklearn.model_selection import train_test_split
 
 from audit.logger import AuditLogger
 from config import settings
@@ -12,6 +11,7 @@ from pipeline.evaluator import ModelEvaluator
 from pipeline.feature_engineer import FeatureEngineer
 from pipeline.ingestor import get_ingestor
 from pipeline.predictor import SAEPredictor
+from pipeline.splitter import DataSplitter
 from pipeline.trainer import ModelTrainer
 
 st.set_page_config(page_title=settings.APP_PAGE_TITLE, layout="wide")
@@ -65,49 +65,86 @@ def train_tab(drug_name: str):
             st.info("Tip: Set INGESTOR_MODE=offline in .env and use local FAERS CSV files.")
             audit.log_step("fetching", "error", {"error": str(exc)})
             return
-        progress.progress(25, text=f"✅ Fetched {len(raw_df)} cases. Engineering features...")
-        status.write("✅ Data fetched. Engineering features...")
+        progress.progress(10, text=f"Fetched {len(raw_df)} cases. Splitting data...")
+        status.write("Data fetched. Splitting and engineering features...")
         if raw_df.empty:
             st.error(f"No cases found for {drug_name}.")
             audit.log_step("fetching", "empty", {"drug_name": drug_name})
             return
         audit.log_step("fetching", "success", {"n_cases": len(raw_df)})
 
+        y = raw_df["outcome_code"].isin(settings.SERIOUS_OUTCOMES).astype(int)
+        X_train_raw, X_val_raw, X_test_raw, y_train, y_val, y_test = DataSplitter().split(raw_df, y)
+
+        st.session_state["split_stats"] = {
+            "train": {"n": len(X_train_raw), "pos_rate": float(y_train.mean())},
+            "val": {"n": len(X_val_raw), "pos_rate": float(y_val.mean())},
+            "test": {"n": len(X_test_raw), "pos_rate": float(y_test.mean())},
+        }
+
+        progress.progress(25, text="Engineering features (vocab fit on train only)...")
         fe = FeatureEngineer()
-        X, y = fe.fit_transform(raw_df)
-        progress.progress(40, text="✅ Features ready. Splitting data...")
-        status.write("✅ Features ready. Training Random Forest + XGBoost...")
-        stratify = y if settings.STRATIFY_SPLIT and y.nunique() > 1 else None
-        X_train, X_val, y_train, y_val = train_test_split(
-            X,
-            y,
-            test_size=settings.TEST_SIZE,
-            random_state=settings.RANDOM_STATE,
-            stratify=stratify,
-        )
-        progress.progress(50, text="⏳ Training Random Forest + XGBoost ensemble (this takes ~60s on cloud)...")
-        metrics, y_prob = ModelTrainer().train(X_train, X_val, y_train, y_val)
-        progress.progress(80, text="✅ Models trained. Evaluating performance...")
-        status.write("✅ Models trained. Evaluating...")
+        X_train, _ = fe.fit_transform(X_train_raw)
+        X_val = fe.transform(X_val_raw)
+        X_test = fe.transform(X_test_raw)
+
+        progress.progress(40, text="Training Random Forest + XGBoost...")
+        status.write("Features ready. Training Random Forest + XGBoost...")
+        val_metrics, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
+
+        progress.progress(70, text="Evaluating on held-out test set...")
+        status.write("Evaluating on held-out test set...")
+        predictor = SAEPredictor()
+        test_probs = predictor.predict_proba_ensemble(X_test)
         evaluator = ModelEvaluator()
-        metrics.update(evaluator.evaluate(y_val, y_prob, threshold=threshold))
-        metrics["n_samples"] = int(len(raw_df))
-        metrics["positive_rate"] = float(y.mean())
-        st.session_state.train_metrics = metrics
-        st.session_state.roc_df = evaluator.roc_curve_data(y_val, y_prob)
-        st.session_state.sweep_df = evaluator.threshold_sweep(y_val, y_prob)
+        test_metrics = evaluator.evaluate(y_test, test_probs)
+
+        test_metrics["n_samples"] = int(len(raw_df))
+        test_metrics["positive_rate"] = float(y.mean())
+        test_metrics["val_auc_roc"] = val_metrics.get("auc_roc")
+        test_metrics["val_f1"] = val_metrics.get("f1")
+        test_metrics["val_precision"] = val_metrics.get("precision")
+        test_metrics["val_recall"] = val_metrics.get("recall")
+
+        st.session_state.train_metrics = test_metrics
+        st.session_state.roc_df = evaluator.roc_curve_data(y_test, test_probs)
+        st.session_state.sweep_df = evaluator.threshold_sweep(y_test, test_probs)
         st.session_state.last_drug = drug_name
-        audit.log_training_result(drug_name, metrics)
-        progress.progress(100, text="✅ Training complete!")
-        status.update(label="✅ Training complete!", state="complete")
+        audit.log_training_result(drug_name, test_metrics)
+        progress.progress(100, text="Training complete!")
+        status.update(label="Training complete!", state="complete")
 
     metrics = st.session_state.train_metrics
+    split_stats = st.session_state.get("split_stats")
+    if split_stats:
+        st.subheader("Data Split")
+        scols = st.columns(3)
+        for i, split_name in enumerate(["train", "val", "test"]):
+            s = split_stats[split_name]
+            scols[i].metric(
+                f"{split_name.capitalize()} (n={s['n']})",
+                f"SAE rate: {s['pos_rate']:.1%}",
+            )
     if metrics:
+        st.subheader("Final Metrics (Test Set)")
         cols = st.columns(4)
         cols[0].metric("AUC-ROC", f"{metrics['auc_roc']:.3f}")
         cols[1].metric("F1", f"{metrics['f1']:.3f}")
         cols[2].metric("Precision", f"{metrics['precision']:.3f}")
         cols[3].metric("Recall", f"{metrics['recall']:.3f}")
+
+        if metrics.get("val_auc_roc") is not None:
+            st.subheader("Tuning Metrics (Val Set) — used for early stopping & weight selection")
+            vcols = st.columns(4)
+            vcols[0].metric("Val AUC-ROC", f"{metrics['val_auc_roc']:.3f}")
+            vcols[1].metric("Val F1", f"{metrics['val_f1']:.3f}")
+            vcols[2].metric("Val Precision", f"{metrics['val_precision']:.3f}")
+            vcols[3].metric("Val Recall", f"{metrics['val_recall']:.3f}")
+
+            gap = metrics["auc_roc"] - metrics["val_auc_roc"]
+            if abs(gap) > 0.05:
+                st.warning(f"Val-Test AUC gap is {gap:+.3f}. Possible overfitting to validation set.")
+
         roc_col, sweep_col, cm_col = st.columns(3)
         with roc_col:
             plot_roc(st.session_state.roc_df)

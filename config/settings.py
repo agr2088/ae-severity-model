@@ -25,8 +25,8 @@ OUTCOME_CODES = {
     "RI": "Required intervention",
     "OT": "Other serious/important medical event",
 }
-SERIOUS_OUTCOMES = ["DE", "HO", "LT", "DS", "CA"]
-OUTCOME_FEATURE_CODES = ["DE", "HO", "LT", "DS", "CA", "OT"]
+SERIOUS_OUTCOMES = ["DE", "HO", "LT", "DS", "CA", "RI"]
+OUTCOME_FEATURE_CODES = ["DE", "HO", "LT", "DS", "CA", "RI", "OT"]
 
 RAW_COLUMNS = [
     "primaryid",
@@ -59,7 +59,6 @@ MAX_AGE_YEARS = float(os.getenv("MAX_AGE_YEARS", "120.0"))
 MAX_DRUG_COUNT = int(os.getenv("MAX_DRUG_COUNT", "50"))
 MAX_REACTION_COUNT = int(os.getenv("MAX_REACTION_COUNT", "30"))
 COUNTRY_TOP_N = int(os.getenv("COUNTRY_TOP_N", "10"))
-DRUG_TOP_N = int(os.getenv("DRUG_TOP_N", "20"))
 PT_TOP_N = int(os.getenv("PT_TOP_N", "30"))
 
 RF_N_ESTIMATORS = int(os.getenv("RF_N_ESTIMATORS", "300"))
@@ -82,14 +81,13 @@ XGB_N_JOBS = int(os.getenv("XGB_N_JOBS", "-1"))
 
 ENSEMBLE_RF_WEIGHT = float(os.getenv("ENSEMBLE_RF_WEIGHT", "0.45"))
 ENSEMBLE_XGB_WEIGHT = float(os.getenv("ENSEMBLE_XGB_WEIGHT", "0.55"))
+ENSEMBLE_WEIGHT_SWEEP_STEP = float(os.getenv("ENSEMBLE_WEIGHT_SWEEP_STEP", "0.05"))
 
-TEST_SIZE = float(os.getenv("TEST_SIZE", "0.2"))
+VAL_SIZE = float(os.getenv("VAL_SIZE", "0.15"))
+TEST_SIZE = float(os.getenv("TEST_SIZE", "0.15"))
 STRATIFY_SPLIT = os.getenv("STRATIFY_SPLIT", "true").lower() == "true"
 RANDOM_STATE = int(os.getenv("RANDOM_STATE", "42"))
 PREDICTION_THRESHOLD = float(os.getenv("PREDICTION_THRESHOLD", "0.35"))
-
-MLFLOW_EXPERIMENT_NAME = os.getenv("MLFLOW_EXPERIMENT_NAME", "ae-severity-prediction")
-MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "mlruns")
 
 MODELS_DIR = Path(os.getenv("MODELS_DIR", "models"))
 RF_MODEL_PATH = MODELS_DIR / "rf_model.pkl"
@@ -97,7 +95,6 @@ XGB_MODEL_PATH = MODELS_DIR / "xgb_model.pkl"
 ENSEMBLE_WEIGHTS_PATH = MODELS_DIR / "ensemble_weights.json"
 FEATURE_COLUMNS_PATH = MODELS_DIR / "feature_columns.json"
 COUNTRY_COLUMNS_PATH = MODELS_DIR / "country_columns.json"
-DRUG_COLUMNS_PATH = MODELS_DIR / "drug_columns.json"
 PT_COLUMNS_PATH = MODELS_DIR / "pt_columns.json"
 AUDIT_LOG_PATH = Path(os.getenv("AUDIT_LOG_PATH", "audit/ae_severity_log.jsonl"))
 RUNS_LOG_PATH = Path(os.getenv("RUNS_LOG_PATH", "audit/runs_log.jsonl"))

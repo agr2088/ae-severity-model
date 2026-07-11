@@ -55,7 +55,6 @@ class SAEPredictor:
                 settings.ENSEMBLE_WEIGHTS_PATH,
                 settings.FEATURE_COLUMNS_PATH,
                 settings.COUNTRY_COLUMNS_PATH,
-                settings.DRUG_COLUMNS_PATH,
                 settings.PT_COLUMNS_PATH,
             ]
         )
