@@ -29,7 +29,7 @@ def train_for_drug(drug_name: str) -> dict:
     X_val = fe.transform(X_val_raw)
     X_test = fe.transform(X_test_raw)
 
-    val_metrics, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
+    val_metrics, _, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
 
     predictor = SAEPredictor()
     test_probs = predictor.predict_proba_ensemble(X_test)

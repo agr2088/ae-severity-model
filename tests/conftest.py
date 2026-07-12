@@ -51,7 +51,7 @@ def trained_predictor(sample_raw_df, model_paths):
     fe = FeatureEngineer()
     X, y = fe.fit_transform(sample_raw_df)
     X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
-    _, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
+    _, _, _ = ModelTrainer().train(X_train, X_val, y_train, y_val)
 
     from pipeline.predictor import SAEPredictor
 

@@ -94,7 +94,7 @@ class ModelTrainer:
         metrics["positive_rate"] = float(y_train.mean())
 
         self._save_run(params, metrics, sweep_results)
-        return metrics, y_prob
+        return metrics, y_prob, sweep_results
 
     def _train_rf(self, X_train, y_train) -> RandomForestClassifier:
         return self.rf_model.fit(X_train, y_train)

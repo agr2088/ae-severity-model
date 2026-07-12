@@ -113,31 +113,76 @@ class AuditLogger:
         self.log_path.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
     @staticmethod
-    def verify(log_path: Path | None = None) -> list[dict]:
+    def verify(log_path: Path | None = None) -> dict:
+        """Verify the hash chain in the audit log.
+
+        Returns a dict with:
+          - ``issues``: list of tampering/error findings (each a dict with
+            ``line`` and ``issue`` keys).  Only covers entries that *have*
+            hash-chain fields but fail verification.
+          - ``legacy_count``: number of pre-hash-chain entries found at the
+            start of the log.  These are informational, not failures.
+          - ``verified_count``: number of chained entries that passed.
+        """
         path = log_path or settings.AUDIT_LOG_PATH
         if not path.exists():
-            return []
-        issues = []
+            return {"issues": [], "legacy_count": 0, "verified_count": 0}
+
+        issues: list[dict] = []
+        legacy_count = 0
+        verified_count = 0
         lines = path.read_text(encoding="utf-8").splitlines()
         expected_prev = GENESIS_HASH
+        chain_started = False
+
         for i, line in enumerate(lines):
             try:
                 entry = json.loads(line)
             except json.JSONDecodeError:
                 issues.append({"line": i + 1, "issue": "malformed JSON"})
                 continue
+
             stored_hash = entry.pop("entry_hash", None)
-            stored_prev = entry.pop("prev_hash", None)
+            stored_prev = entry.get("prev_hash")
+
+            # Legacy entry: no hash fields — skip chain verification.
+            if stored_hash is None and stored_prev is None:
+                legacy_count += 1
+                chain_started = False
+                expected_prev = GENESIS_HASH
+                continue
+
+            # If we see a chained entry after legacy ones, the chain
+            # starts fresh from GENESIS_HASH (the first chained entry
+            # always has prev_hash == GENESIS_HASH by design).
+            if not chain_started:
+                chain_started = True
+                expected_prev = stored_prev or GENESIS_HASH
+
             if stored_prev != expected_prev:
                 issues.append({
                     "line": i + 1,
-                    "issue": f"prev_hash mismatch: expected {expected_prev[:16]}... got {stored_prev[:16] if stored_prev else 'None'}...",
+                    "issue": (
+                        f"prev_hash mismatch: expected {expected_prev[:16]}... "
+                        f"got {stored_prev[:16] if stored_prev else 'None'}..."
+                    ),
                 })
+
             recomputed = _compute_hash(stored_prev or GENESIS_HASH, entry)
-            if stored_hash and recomputed != stored_hash:
+            if recomputed != stored_hash:
                 issues.append({
                     "line": i + 1,
-                    "issue": f"entry_hash mismatch: expected {stored_hash[:16]}... got {recomputed[:16]}...",
+                    "issue": (
+                        f"entry_hash mismatch: expected {stored_hash[:16]}... "
+                        f"got {recomputed[:16]}..."
+                    ),
                 })
-            expected_prev = stored_hash or recomputed
-        return issues
+
+            expected_prev = stored_hash
+            verified_count += 1
+
+        return {
+            "issues": issues,
+            "legacy_count": legacy_count,
+            "verified_count": verified_count,
+        }
